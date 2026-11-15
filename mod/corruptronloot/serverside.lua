@@ -1,9 +1,10 @@
--- Corruptron Loot: defeated Corruptrons drop a little iron and brimstone.
+-- Corruptron Loot: every defeated enemy (Corruptron, Minitron, Biftron,
+-- Magitron...) drops a little iron and brimstone, on top of the vanilla stones.
 -- Turn on/off with the .bat files in the project folder (see README.md).
-local VERSION = "0.6"
+local VERSION = "0.7"
 
 ------------------------------------------------------------------
--- Settings: amounts dropped per defeated Corruptron (random in [min, max])
+-- Settings: amounts dropped per defeated enemy (random in [min, max])
 ------------------------------------------------------------------
 local IRON_MIN, IRON_MAX = 0, 2
 local BRIM_MIN, BRIM_MAX = 0, 1
@@ -39,15 +40,13 @@ local function spawnResource(kind, count, pos, faction)
   log("would drop " .. tostring(count) .. " " .. kind .. " at " .. tostring(pos) .. " (spawn API not wired yet)")
 end
 
--- True if ld is a Corruptron. OccupationType/Occupations are not raw globals
--- here (rawget returns nil), so compare the occupation's name instead.
-local loggedKinds = {}
-local function isCorruptron(ld)
+-- Name of the killed unit's type (Corruptron, Minitron, ...), for the log.
+-- fy_Corruptron.hk_OnKilled fires for every corrupted unit type, so every
+-- enemy kill reaches this mod exactly once; no filtering needed.
+local function enemyKind(ld)
   local okOcc, occ = pcall(function() return ld:GetOccupation() end)
-  if not okOcc then log("GetOccupation failed: " .. tostring(occ)) return false end
-  local name = tostring(occ)
-  if not loggedKinds[name] then loggedKinds[name] = true log("killed unit occupation = " .. name) end
-  return string.find(string.lower(name), "corruptron", 1, true) ~= nil
+  if not okOcc then return "unknown (" .. tostring(occ) .. ")" end
+  return tostring(occ)
 end
 
 ------------------------------------------------------------------
@@ -114,11 +113,30 @@ local ENGINE_GLOBALS = { "Voxel", "VoxelEngine", "VoxelEngineImpl", "Engine", "T
   "Monde", "World", "Map", "Nature", "NatureType", "Resource", "Resources", "Project", "Stockpile",
   "Diggables", "Mergeback", "Luggage", "XYZ", "Vector3", "Random", "Faction" }
 
+local DEATH_CANDIDATES = { "SpawnGarnotte", "SpawnGarnottes", "spawnGarnottesOnDeath",
+  "_spawnGarnottesOnDeath", "GarnottesPerUnit", "garnottesPerUnit", "SpillContentOnDeath",
+  "spillContentOnDeath", "SpawnDebris", "Corpse", "corpse", "IsCorpse", "OnDeath", "OnDeathSignal",
+  "hk_OnKilled", "hk_OnDeath", "explodeOnDeath", "ExplodeOnDeath", "occupationOnDeath",
+  "TransferToCorpseAndDrop", "DropAll", "health", "GetHealth", "SetOccupation" }
+
+local GARNOTTE_GLOBALS = { "Garnotte", "Garnottes", "GarnotteData", "Boulder", "Boulders",
+  "BoulderRegistry", "Debris", "Corpse", "Loot" }
+
 local probeKills = 0
 local function probe(ld, attacker)
   probeKills = probeKills + 1
   if probeKills == 1 then
-    log("PROBE kill 1: Voxel + position + stockpile content")
+    log("PROBE kill 1: vanilla stone drop + Voxel + position + stockpile content")
+    -- Vanilla enemies spawn stones ("garnottes") on death (engine-side
+    -- _spawnGarnottesOnDeath / SpawnGarnottes). Is any of it reachable?
+    probeMembers("unit (death/drop)", ld, DEATH_CANDIDATES)
+    for _, n in ipairs(GARNOTTE_GLOBALS) do
+      local v = G(n)
+      if v ~= nil then
+        log("PROBE global " .. n .. " = " .. type(v))
+        if type(v) == "table" then logList(n .. " keys", sortedKeys(v) or {}) end
+      end
+    end
     local V = G("Voxel")
     log("PROBE Voxel type = " .. type(V))
     if type(V) == "table" then logList("Voxel keys", sortedKeys(V) or {}) end
@@ -159,8 +177,7 @@ end
 ------------------------------------------------------------------
 
 local function onCorruptedKilled(ld, attacker)
-  -- This signal fires for every corrupted unit type, so filter here.
-  if not isCorruptron(ld) then return end
+  log("enemy killed: " .. enemyKind(ld))
   if PROBE then
     local ok, err = pcall(probe, ld, attacker)
     if not ok then log("PROBE error: " .. tostring(err)) end

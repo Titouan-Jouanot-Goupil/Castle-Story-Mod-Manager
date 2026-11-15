@@ -1,8 +1,8 @@
 # Corruptron Loot (Castle Story mod)
 
-Defeated Corruptrons drop a little iron and brimstone for your Bricktrons.
+Every defeated enemy (Corruptron, Minitron, Biftron, Magitron...) drops a little iron and brimstone for your Bricktrons, on top of the stones they already drop in vanilla.
 
-> Status: the mod loads and catches Corruptron deaths. The drop itself is not wired up yet: for now it only logs what it *would* drop, plus some discovery info (see below) to find the game's spawn call.
+> Status: the mod loads and catches every enemy death. The drop itself is not wired up yet: for now it only logs what it *would* drop, plus some discovery info (see below) to find the game's spawn call.
 
 ## Turn it on / off
 
@@ -28,4 +28,4 @@ The game writes Lua output to `<game>\Castle Story_Data\output_log.txt`. Mod lin
 
 ## Discovery (temporary)
 
-With `PROBE = true` in `serverside.lua`, the first 2 Corruptron kills (Minitrons don't count) log `PROBE` lines describing the game's Lua API. Have a stockpile built before the first kill. The separate probe mod used earlier was removed: it crashed the game on load.
+With `PROBE = true` in `serverside.lua`, the first 2 enemy kills log `PROBE` lines describing the game's Lua API. Have a stockpile built before the first kill. The separate probe mod used earlier was removed: it crashed the game on load.
