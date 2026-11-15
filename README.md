@@ -28,4 +28,4 @@ The game writes Lua output to `<game>\Castle Story_Data\output_log.txt`. Mod lin
 
 ## Discovery (temporary)
 
-With `PROBE = true` in `serverside.lua`, the first 3 Corruptron kills log `PROBE` lines describing the game's Lua API. Have a stockpile built before the first kill. The separate probe mod used earlier was removed: it crashed the game on load.
+With `PROBE = true` in `serverside.lua`, the first 2 Corruptron kills (Minitrons don't count) log `PROBE` lines describing the game's Lua API. Have a stockpile built before the first kill. The separate probe mod used earlier was removed: it crashed the game on load.

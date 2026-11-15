@@ -1,6 +1,6 @@
 -- Corruptron Loot: defeated Corruptrons drop a little iron and brimstone.
 -- Turn on/off with the .bat files in the project folder (see README.md).
-local VERSION = "0.5"
+local VERSION = "0.6"
 
 ------------------------------------------------------------------
 -- Settings: amounts dropped per defeated Corruptron (random in [min, max])
@@ -35,7 +35,8 @@ end
 -- until then this only logs what would have dropped.
 local function spawnResource(kind, count, pos, faction)
   if count <= 0 then return end
-  log(string.format("would drop %d %s at %s (spawn API not wired yet)", count, kind, tostring(pos)))
+  -- (this game's string.format uses C# "{0}" placeholders, so concatenate)
+  log("would drop " .. tostring(count) .. " " .. kind .. " at " .. tostring(pos) .. " (spawn API not wired yet)")
 end
 
 -- True if ld is a Corruptron. OccupationType/Occupations are not raw globals
@@ -50,7 +51,7 @@ local function isCorruptron(ld)
 end
 
 ------------------------------------------------------------------
--- Discovery (temporary): logs the Lua API around the first 3 kills so the
+-- Discovery (temporary): logs the Lua API around the first 2 kills so the
 -- real spawn call can be found. Lines start with "[corruptronloot x] PROBE".
 -- The separate probe mod crashed the game on load; this runs only during play.
 ------------------------------------------------------------------
@@ -97,35 +98,53 @@ local STOCK_CANDIDATES = { "position", "GetPosition", "faction", "GetFaction",
   "GetStockpiledResourceTypes", "GetContainedResource", "resourceType", "inventory",
   "Inventory", "Spawn", "SpawnResource", "Fill", "Give", "GetCapacity", "capacity" }
 
+-- v0.5 found: unit has position/faction; stockpile has GetContainedResource;
+-- no fy_ type for loose iron/brimstone. Next lead: the Voxel global
+-- (engine has AddTerrainResources / SetVoxelType on voxel handles).
+local VOXEL_CANDIDATES = { "GetVoxelHandle", "GetHandle", "AddTerrainResources", "AddTerrainResource",
+  "GetTerrainResources", "SetVoxelType", "GetVoxelType", "SetVoxelData", "SetVoxel", "AddVoxel",
+  "AddorSetVoxel", "RemoveVoxel", "IsVoxelEmpty", "IsEmpty", "GetClosestNonEmptyVoxel", "Set", "Add",
+  "Place", "Create", "New", "Spawn", "Paint", "Grow", "GrowIron", "GrowPyrite", "SetNature",
+  "AddNature", "SetOrAddResource", "AddResource", "hk_OnTerrainRemoved", "hk_OnTerrainAdded",
+  "Engine", "engine", "Instance", "instance" }
+
+local POS_CANDIDATES = { "x", "y", "z", "ToScalaire", "ToVoxel", "ToXYZ", "Floor", "Round", "normalized" }
+
+local ENGINE_GLOBALS = { "Voxel", "VoxelEngine", "VoxelEngineImpl", "Engine", "Terrain", "TerrainType",
+  "Monde", "World", "Map", "Nature", "NatureType", "Resource", "Resources", "Project", "Stockpile",
+  "Diggables", "Mergeback", "Luggage", "XYZ", "Vector3", "Random", "Faction" }
+
 local probeKills = 0
 local function probe(ld, attacker)
   probeKills = probeKills + 1
   if probeKills == 1 then
-    log("PROBE kill 1: unit + stockpile")
-    probeMembers("unit", ld, UNIT_CANDIDATES)
-    pcall(function() log("PROBE unit.position = " .. tostring(ld.position)) end)
-    if attacker ~= nil then probeMembers("attacker", attacker, UNIT_CANDIDATES) end
+    log("PROBE kill 1: Voxel + position + stockpile content")
+    local V = G("Voxel")
+    log("PROBE Voxel type = " .. type(V))
+    if type(V) == "table" then logList("Voxel keys", sortedKeys(V) or {}) end
+    if V ~= nil then probeMembers("Voxel", V, VOXEL_CANDIDATES) end
+    local okP, pos = pcall(function() return ld.position end)
+    if okP and pos ~= nil then probeMembers("position", pos, POS_CANDIDATES) end
     local fyS = G("fy_Stockpile")
     local ok, list = pcall(function() return fyS:GetAll() end)
     if ok and list and list[1] then
-      log("PROBE stockpiles: " .. tostring(#list))
-      probeMembers("stockpile", list[1], STOCK_CANDIDATES)
+      local sp = list[1]
+      local okR, r = pcall(function() return sp:GetContainedResource() end)
+      log("PROBE stockpile:GetContainedResource() ok=" .. tostring(okR) .. " -> " .. tostring(r) .. " (" .. type(r) .. ")")
+      probeMembers("stockpile", sp, STOCK_CANDIDATES)
     else
-      log("PROBE no stockpile found (build one to probe it)")
+      log("PROBE no stockpile found")
     end
   elseif probeKills == 2 then
-    log("PROBE kill 2: fy_ type names")
-    local fy = {}
-    for _, k in ipairs(sortedKeys(_G) or {}) do
-      if string.sub(k, 1, 3) == "fy_" then fy[#fy + 1] = k end
+    log("PROBE kill 2: engine globals")
+    for _, n in ipairs(ENGINE_GLOBALS) do
+      local v = G(n)
+      if v ~= nil then
+        log("PROBE global " .. n .. " = " .. type(v))
+        if type(v) == "table" then logList(n .. " keys", sortedKeys(v) or {}) end
+      end
     end
-    logList("fy_ names", fy)
-    for _, n in ipairs({ "fy_Corruptron", "fy_Stockpile" }) do
-      local t = G(n)
-      if type(t) == "table" then logList(n .. " keys", sortedKeys(t) or {}) end
-    end
-  elseif probeKills == 3 then
-    log("PROBE kill 3: other global names")
+    log("PROBE other global names")
     local other = {}
     for _, k in ipairs(sortedKeys(_G) or {}) do
       if string.sub(k, 1, 3) ~= "fy_" then other[#other + 1] = k end
