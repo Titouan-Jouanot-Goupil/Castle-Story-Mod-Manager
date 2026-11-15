@@ -63,6 +63,29 @@ function Get-ModVersion([string]$dir) {
     return 'v? (older than 0.3)'
 }
 
+# Build the installable mod into $outDir: a copy of the source folder where the
+# `--@@SETTINGS@@` line of serverside.lua receives the player's settings.lua as a
+# Lua long string. The mod parses it at runtime with load() inside pcall, so a
+# typo in settings.lua is logged instead of breaking the game.
+function Build-Mod([string]$src, [string]$outDir) {
+    if (Test-Path $outDir) { Remove-Item $outDir -Recurse -Force }
+    Copy-Item $src $outDir -Recurse
+    $lua = Join-Path $outDir 'serverside.lua'
+    $settings = Join-Path $here 'settings.lua'
+    if ((Test-Path $lua) -and (Test-Path $settings)) {
+        $code = [IO.File]::ReadAllText($lua)
+        $marker = [regex]::Match($code, '(?m)^.*--@@SETTINGS@@.*$')
+        if ($marker.Success) {
+            $text = [IO.File]::ReadAllText($settings)
+            $eq = ''
+            while ($text.Contains("]$eq]")) { $eq += '=' }   # pick a safe long-bracket level
+            $line = "local SETTINGS_SOURCE = [$eq[`n$text`n]$eq]"
+            $code = $code.Substring(0, $marker.Index) + $line + $code.Substring($marker.Index + $marker.Length)
+            [IO.File]::WriteAllText($lua, $code, (New-Object Text.UTF8Encoding $false))
+        }
+    }
+}
+
 # Only ever delete a folder that is really this mod.
 function Test-IsOurMod([string]$dir) {
     $meta = Join-Path $dir 'meta.json'
@@ -94,8 +117,8 @@ switch ($Action) {
             Remove-Item $target -Recurse -Force
             Write-Host "Removed installed $Name $old."
         }
-        Copy-Item $source $target -Recurse
-        Write-Host "$Name $projectVersion is now ON." -ForegroundColor Green
+        Build-Mod $source $target
+        Write-Host "$Name $projectVersion is now ON (with settings.lua)." -ForegroundColor Green
     }
     'Disable' {
         if (Test-Path $target) {
@@ -113,10 +136,15 @@ switch ($Action) {
 Write-Host "Game folder: $game"
 if (Test-Path $target) {
     $installed = Get-ModVersion $target
-    if ((Get-TreeHash $target) -eq (Get-TreeHash $source)) {
-        Write-Host "Status: $Name is ON - installed $installed (same as project)." -ForegroundColor Cyan
+    # compare with a fresh build, so an edited settings.lua also shows as outdated
+    $fresh = Join-Path ([IO.Path]::GetTempPath()) "corruptronloot-build-$PID"
+    Build-Mod $source $fresh
+    $sameBuild = (Get-TreeHash $target) -eq (Get-TreeHash $fresh)
+    Remove-Item $fresh -Recurse -Force
+    if ($sameBuild) {
+        Write-Host "Status: $Name is ON - installed $installed (same as project and settings.lua)." -ForegroundColor Cyan
     } else {
-        Write-Host "Status: $Name is ON but OUTDATED - installed $installed, project $projectVersion (files differ). Run Enable again to update." -ForegroundColor Yellow
+        Write-Host "Status: $Name is ON but OUTDATED - installed $installed, project $projectVersion (mod or settings.lua changed). Run Enable again to update." -ForegroundColor Yellow
     }
 } else {
     Write-Host "Status: $Name is OFF (project version: $projectVersion)." -ForegroundColor Cyan

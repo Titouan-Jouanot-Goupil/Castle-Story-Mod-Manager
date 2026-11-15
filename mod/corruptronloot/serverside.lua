@@ -5,16 +5,23 @@
 -- How the loot is delivered: Lua cannot spawn loose items or ore blocks
 -- (checked in v0.5-v0.7), but stockpiles have FillWithRessource(name), the
 -- call the game's Creative sidebar uses. So the loot goes into the nearest
--- EMPTY stockpile tile of the killer's faction. One tile = one "fill".
-local VERSION = "0.8"
+-- EMPTY stockpile tile near the kill. One tile = one "fill".
+local VERSION = "0.9"
 
 ------------------------------------------------------------------
--- Settings: stockpile tiles filled per defeated enemy (random in [min, max])
+-- Settings. Players edit settings.lua in the project folder, NOT this file:
+-- "Enable mod.bat" pastes it into the line below. These are the defaults
+-- used for anything missing or broken in settings.lua.
 ------------------------------------------------------------------
-local IRON_MIN, IRON_MAX = 0, 1
-local BRIM_MIN, BRIM_MAX = 0, 1
-local MAX_DISTANCE = 200 -- ignore stockpiles farther than this from the kill
-local DEBUG = true       -- log lines in Castle Story_Data\output_log.txt
+local S = {
+  IRON_CHANCE = 15,
+  BRIMSTONE_CHANCE = 10,
+  ENEMY_MULTIPLIER = { Minitron = 50, Corruptron = 100, Biftron = 200, Magitron = 200 },
+  MAX_DISTANCE = 30,
+  KILLER_FACTION_ONLY = true,
+  DEBUG = true,
+}
+local SETTINGS_SOURCE = nil --@@SETTINGS@@
 ------------------------------------------------------------------
 
 -- Resource names as used by the Creative sidebar's fill buttons
@@ -23,7 +30,8 @@ local RES_NAME = { iron = "RawIron", brimstone = "OrangeCrystal" }
 local TAG = "[corruptronloot " .. VERSION .. "] "
 print(TAG .. "loaded")
 
-local function log(msg) if DEBUG then print(TAG .. msg) end end
+local function log(msg) if S.DEBUG then print(TAG .. msg) end end
+local function warn(msg) print(TAG .. msg) end -- always printed
 
 -- Read a global without the engine's "undefined global" handler.
 local function G(name) return rawget(_G, name) end
@@ -31,15 +39,47 @@ local function G(name) return rawget(_G, name) end
 -- `x == nil` can throw on game objects (Vector3.__eq), so test with rawequal.
 local function isnil(x) return rawequal(x, nil) end
 
-local function roll(lo, hi)
-  if hi <= lo then return lo end
-  -- Random.RangeInt is max-exclusive (see halloween2016 mod)
+-- Apply settings.lua over the defaults. Any error -> keep the defaults and
+-- say why in the log; a player's typo must never break the game.
+local function loadSettings()
+  if SETTINGS_SOURCE == nil then warn("no settings.lua baked in, using defaults") return end
+  local loadFn = G("load")
+  if isnil(loadFn) then warn("load() unavailable, using default settings") return end
+  local chunk, err = loadFn(SETTINGS_SOURCE, "settings.lua")
+  if not chunk then warn("settings.lua has an error, using defaults: " .. tostring(err)) return end
+  local ok, t = pcall(chunk)
+  if not ok or type(t) ~= "table" then
+    warn("settings.lua did not return a table, using defaults: " .. tostring(t))
+    return
+  end
+  for k, v in pairs(t) do
+    if S[k] == nil then
+      warn("settings.lua: unknown setting '" .. tostring(k) .. "' ignored")
+    elseif type(v) ~= type(S[k]) then
+      warn("settings.lua: " .. tostring(k) .. " should be a " .. type(S[k]) .. ", default kept")
+    else
+      S[k] = v
+    end
+  end
+  local mult = {}
+  for k, v in pairs(S.ENEMY_MULTIPLIER) do mult[#mult + 1] = tostring(k) .. "=" .. tostring(v) end
+  table.sort(mult)
+  warn("settings: iron " .. tostring(S.IRON_CHANCE) .. "%, brimstone " .. tostring(S.BRIMSTONE_CHANCE)
+    .. "%, multipliers {" .. table.concat(mult, ", ") .. "}, max distance " .. tostring(S.MAX_DISTANCE)
+    .. ", killer faction only " .. tostring(S.KILLER_FACTION_ONLY))
+end
+
+-- true with probability `percent` (0-100; above 100 = always).
+local function chance(percent)
+  if percent <= 0 then return false end
+  if percent >= 100 then return true end
   local R = G("Random")
   if not isnil(R) then
-    local ok, n = pcall(function() return R.RangeInt(lo, hi + 1) end)
-    if ok and n then return n end
+    -- Random.RangeInt is max-exclusive (see halloween2016 mod): 0..99
+    local ok, n = pcall(function() return R.RangeInt(0, 100) end)
+    if ok and type(n) == "number" then return n < percent end
   end
-  return math.random(lo, hi)
+  return math.random(0, 99) < percent
 end
 
 -- Vector3/Faction __eq throws on mismatched types, so compare safely.
@@ -67,8 +107,11 @@ local function isEmptyTile(sp)
   return isnil(r) or name == "None" or name == "Empty"
 end
 
--- Empty stockpile tiles of `faction` (any faction if nil), nearest first.
+-- Empty stockpile tiles of `faction` (any faction if nil) within
+-- MAX_DISTANCE of `pos`, nearest first. Unknown position -> none.
 local function emptyTilesNear(pos, faction)
+  if isnil(pos) then return {} end
+  local maxD2 = S.MAX_DISTANCE * S.MAX_DISTANCE
   local fyS = G("fy_Stockpile")
   local ok, list = pcall(function() return fyS:GetAll() end)
   if not ok or isnil(list) then return {} end
@@ -77,8 +120,8 @@ local function emptyTilesNear(pos, faction)
     local okF, spFaction = pcall(function() return sp.faction end)
     if (isnil(faction) or (okF and same(spFaction, faction))) and isEmptyTile(sp) then
       local okP, spPos = pcall(function() return sp.position end)
-      local d = (okP and not isnil(pos)) and dist2(spPos, pos) or 0
-      if d <= MAX_DISTANCE * MAX_DISTANCE then tiles[#tiles + 1] = { sp = sp, d = d } end
+      local d = okP and dist2(spPos, pos) or math.huge
+      if d <= maxD2 then tiles[#tiles + 1] = { sp = sp, d = d } end
     end
   end
   table.sort(tiles, function(a, b) return a.d < b.d end)
@@ -99,23 +142,30 @@ local function fillTile(sp, resName)
   return false
 end
 
-local function giveLoot(pos, faction)
+local function giveLoot(kind, pos, faction)
+  local mult = S.ENEMY_MULTIPLIER[kind]
+  if type(mult) ~= "number" then mult = 100 end
   local wanted = {}
-  for _ = 1, roll(IRON_MIN, IRON_MAX) do wanted[#wanted + 1] = "iron" end
-  for _ = 1, roll(BRIM_MIN, BRIM_MAX) do wanted[#wanted + 1] = "brimstone" end
-  if #wanted == 0 then log("no loot this time") return end
+  if chance(S.IRON_CHANCE * mult / 100) then wanted[#wanted + 1] = "iron" end
+  if chance(S.BRIMSTONE_CHANCE * mult / 100) then wanted[#wanted + 1] = "brimstone" end
+  if #wanted == 0 then log("  no loot this time") return end
 
   local tiles = emptyTilesNear(pos, faction)
+  if #tiles == 0 then
+    log("  rolled " .. table.concat(wanted, " + ") .. " but no empty stockpile tile within "
+      .. tostring(S.MAX_DISTANCE) .. " blocks: no loot")
+    return
+  end
   local given = {}
-  for i, kind in ipairs(wanted) do
+  for i, res in ipairs(wanted) do
     local t = tiles[i]
     if isnil(t) then
-      log("no empty stockpile tile left for " .. kind .. " (build more stockpiles)")
-    elseif fillTile(t.sp, RES_NAME[kind]) then
-      given[#given + 1] = kind
+      log("  only " .. tostring(#tiles) .. " empty tile(s) nearby: " .. res .. " lost")
+    elseif fillTile(t.sp, RES_NAME[res]) then
+      given[#given + 1] = res .. " (" .. tostring(math.floor(math.sqrt(t.d) + 0.5)) .. " blocks away)"
     end
   end
-  if #given > 0 then log("loot added to stockpile: " .. table.concat(given, ", ")) end
+  if #given > 0 then log("  loot added to stockpile: " .. table.concat(given, ", ")) end
 end
 
 local function enemyKind(ld)
@@ -129,17 +179,25 @@ local function onEnemyKilled(ld, attacker)
   local okPos, pos = pcall(function() return ld.position end)
   if not okPos then pos = nil end
   local faction = nil
-  if not isnil(attacker) then pcall(function() faction = attacker.faction end) end
-  log("enemy killed: " .. enemyKind(ld) .. " at " .. tostring(pos)
-    .. ((not isnil(faction)) and "" or " (no attacker: any faction's stockpile)"))
-  giveLoot(pos, faction)
+  if S.KILLER_FACTION_ONLY and not isnil(attacker) then
+    pcall(function() faction = attacker.faction end)
+  end
+  local kind = enemyKind(ld)
+  log("enemy killed: " .. kind .. " at " .. tostring(pos))
+  giveLoot(kind, pos, faction)
 end
 
 -- Hook enemy deaths only once the level is loaded (the type does not exist
 -- yet when mods load). Never pass nil to Hooks.Connect.
 local connected = false
+local settingsLoaded = false
 local function connectKillHook(when)
   if connected then return end
+  if not settingsLoaded then
+    settingsLoaded = true
+    local ok, err = pcall(loadSettings)
+    if not ok then warn("reading settings failed, using defaults: " .. tostring(err)) end
+  end
   local fyC = G("fy_Corruptron")
   if isnil(fyC) then log(when .. ": fy_Corruptron not defined yet") return end
   local okHook, hook = pcall(function() return fyC.hk_OnKilled end)
