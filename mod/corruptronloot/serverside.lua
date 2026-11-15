@@ -1,0 +1,187 @@
+-- Corruptron Loot: defeated Corruptrons drop a little iron and brimstone.
+-- Turn on/off with the .bat files in the project folder (see README.md).
+local VERSION = "0.5"
+
+------------------------------------------------------------------
+-- Settings: amounts dropped per defeated Corruptron (random in [min, max])
+------------------------------------------------------------------
+local IRON_MIN, IRON_MAX = 0, 2
+local BRIM_MIN, BRIM_MAX = 0, 1
+local DEBUG = true -- log lines in Castle Story_Data\output_log.txt
+------------------------------------------------------------------
+
+local TAG = "[corruptronloot " .. VERSION .. "] "
+print(TAG .. "loaded")
+
+local function log(msg) if DEBUG then print(TAG .. msg) end end
+
+-- Read a global without triggering the engine's "undefined global" handler:
+-- in the mod environment, even reading an unknown global can abort the load.
+local function G(name) return rawget(_G, name) end
+
+local function roll(lo, hi)
+  if hi <= lo then return lo end
+  -- Random.RangeInt is max-exclusive (see halloween2016 mod)
+  local R = G("Random")
+  if R ~= nil then
+    local ok, n = pcall(function() return R.RangeInt(lo, hi + 1) end)
+    if ok and n then return n end
+  end
+  return math.random(lo, hi)
+end
+
+-- Spawn `count` units of a resource near `pos`.
+-- The real engine call is filled in after the discovery probe has run;
+-- until then this only logs what would have dropped.
+local function spawnResource(kind, count, pos, faction)
+  if count <= 0 then return end
+  log(string.format("would drop %d %s at %s (spawn API not wired yet)", count, kind, tostring(pos)))
+end
+
+-- True if ld is a Corruptron. OccupationType/Occupations are not raw globals
+-- here (rawget returns nil), so compare the occupation's name instead.
+local loggedKinds = {}
+local function isCorruptron(ld)
+  local okOcc, occ = pcall(function() return ld:GetOccupation() end)
+  if not okOcc then log("GetOccupation failed: " .. tostring(occ)) return false end
+  local name = tostring(occ)
+  if not loggedKinds[name] then loggedKinds[name] = true log("killed unit occupation = " .. name) end
+  return string.find(string.lower(name), "corruptron", 1, true) ~= nil
+end
+
+------------------------------------------------------------------
+-- Discovery (temporary): logs the Lua API around the first 3 kills so the
+-- real spawn call can be found. Lines start with "[corruptronloot x] PROBE".
+-- The separate probe mod crashed the game on load; this runs only during play.
+------------------------------------------------------------------
+local PROBE = true
+
+local function sortedKeys(t)
+  local keys = {}
+  local ok = pcall(function() for k in pairs(t) do keys[#keys + 1] = tostring(k) end end)
+  if not ok then return nil end
+  table.sort(keys)
+  return keys
+end
+
+local function logList(label, list)
+  local chunk = {}
+  for i, s in ipairs(list) do
+    chunk[#chunk + 1] = s
+    if #chunk == 40 or i == #list then
+      log("PROBE " .. label .. ": " .. table.concat(chunk, ", "))
+      chunk = {}
+    end
+  end
+  if #list == 0 then log("PROBE " .. label .. ": (none)") end
+end
+
+local function probeMembers(label, obj, candidates)
+  local found = {}
+  for _, m in ipairs(candidates) do
+    local ok, v = pcall(function() return obj[m] end)
+    if ok and v ~= nil then found[#found + 1] = m .. "=" .. type(v) end
+  end
+  logList(label .. " members", found)
+end
+
+local UNIT_CANDIDATES = { "GetPosition", "position", "Position", "GetVoxelPosition", "voxelPosition",
+  "GetFaction", "faction", "Faction", "GetOccupation", "Drop", "DropAll", "DropInventory",
+  "DropTool", "DropAllTools", "GetLuggage", "luggage", "Luggage", "inventory", "Inventory",
+  "GetInventory", "EquipTool", "Kill", "Destroy", "transform", "GetTransform", "IsDead",
+  "Carry", "PickUp", "GiveLuggage", "SetLuggage", "AddLuggage", "__Factory", "GetType" }
+
+local STOCK_CANDIDATES = { "position", "GetPosition", "faction", "GetFaction",
+  "Add", "AddResource", "AddResources", "Store", "StoreResource", "Insert", "Deposit", "Put",
+  "SetResource", "SetResourceCount", "GetResourceCount", "GetStockpiledResourceCount",
+  "GetStockpiledResourceTypes", "GetContainedResource", "resourceType", "inventory",
+  "Inventory", "Spawn", "SpawnResource", "Fill", "Give", "GetCapacity", "capacity" }
+
+local probeKills = 0
+local function probe(ld, attacker)
+  probeKills = probeKills + 1
+  if probeKills == 1 then
+    log("PROBE kill 1: unit + stockpile")
+    probeMembers("unit", ld, UNIT_CANDIDATES)
+    pcall(function() log("PROBE unit.position = " .. tostring(ld.position)) end)
+    if attacker ~= nil then probeMembers("attacker", attacker, UNIT_CANDIDATES) end
+    local fyS = G("fy_Stockpile")
+    local ok, list = pcall(function() return fyS:GetAll() end)
+    if ok and list and list[1] then
+      log("PROBE stockpiles: " .. tostring(#list))
+      probeMembers("stockpile", list[1], STOCK_CANDIDATES)
+    else
+      log("PROBE no stockpile found (build one to probe it)")
+    end
+  elseif probeKills == 2 then
+    log("PROBE kill 2: fy_ type names")
+    local fy = {}
+    for _, k in ipairs(sortedKeys(_G) or {}) do
+      if string.sub(k, 1, 3) == "fy_" then fy[#fy + 1] = k end
+    end
+    logList("fy_ names", fy)
+    for _, n in ipairs({ "fy_Corruptron", "fy_Stockpile" }) do
+      local t = G(n)
+      if type(t) == "table" then logList(n .. " keys", sortedKeys(t) or {}) end
+    end
+  elseif probeKills == 3 then
+    log("PROBE kill 3: other global names")
+    local other = {}
+    for _, k in ipairs(sortedKeys(_G) or {}) do
+      if string.sub(k, 1, 3) ~= "fy_" then other[#other + 1] = k end
+    end
+    logList("globals", other)
+    local okMt, mt = pcall(getmetatable, _G)
+    log("PROBE _G metatable = " .. type(mt))
+    if okMt and type(mt) == "table" then logList("_G metatable keys", sortedKeys(mt) or {}) end
+    log("PROBE done")
+  end
+end
+------------------------------------------------------------------
+
+local function onCorruptedKilled(ld, attacker)
+  -- This signal fires for every corrupted unit type, so filter here.
+  if not isCorruptron(ld) then return end
+  if PROBE then
+    local ok, err = pcall(probe, ld, attacker)
+    if not ok then log("PROBE error: " .. tostring(err)) end
+  end
+  local okPos, pos = pcall(function() return ld.position end)
+  if not okPos then log("ld.position failed: " .. tostring(pos)) pos = nil end
+  local faction = nil
+  if attacker ~= nil then pcall(function() faction = attacker.faction end) end
+  spawnResource("iron", roll(IRON_MIN, IRON_MAX), pos, faction)
+  spawnResource("brimstone", roll(BRIM_MIN, BRIM_MAX), pos, faction)
+end
+
+-- Hook Corruptron deaths only once the level is loaded (the type does not
+-- exist yet when mods load). Never pass nil to Hooks.Connect.
+local connected = false
+local function connectKillHook(when)
+  if connected then return end
+  local fyC = G("fy_Corruptron")
+  if fyC == nil then log(when .. ": fy_Corruptron not defined yet") return end
+  local okHook, hook = pcall(function() return fyC.hk_OnKilled end)
+  if not okHook or hook == nil then log(when .. ": fy_Corruptron.hk_OnKilled not available") return end
+  G("Hooks").Connect(hook, function(ld, attacker)
+    local ok, err = pcall(onCorruptedKilled, ld, attacker)
+    if not ok then print(TAG .. "error: " .. tostring(err)) end
+  end)
+  connected = true
+  log(when .. ": kill hook connected")
+end
+
+local Hooks = G("Hooks")
+log("Hooks=" .. type(Hooks) .. " hk_OnLevelLoaded=" .. type(G("hk_OnLevelLoaded"))
+  .. " hk_OnLevelReady=" .. type(G("hk_OnLevelReady")))
+
+if Hooks ~= nil then
+  for _, name in ipairs({ "hk_OnLevelLoaded", "hk_OnLevelReady" }) do
+    local hook = G(name)
+    if hook ~= nil then
+      Hooks.Connect(hook, function() connectKillHook(name) end)
+      log("waiting on " .. name)
+    end
+  end
+end
+log("init done")
