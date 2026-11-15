@@ -1,8 +1,14 @@
 # Corruptron Loot (Castle Story mod)
 
-Every defeated enemy (Corruptron, Minitron, Biftron, Magitron...) drops a little iron and brimstone for your Bricktrons, on top of the stones they already drop in vanilla.
+Every defeated enemy (Corruptron, Minitron, Biftron, Magitron...) gives a little iron and brimstone to your Bricktrons, on top of the stones they already drop in vanilla.
 
-> Status: the mod loads and catches every enemy death. The drop itself is not wired up yet: for now it only logs what it *would* drop, plus some discovery info (see below) to find the game's spawn call.
+## How the loot arrives
+
+The game's Lua can't spawn loose items or ore blocks (checked in v0.5–v0.7). It can fill a stockpile tile (`FillWithRessource`, the call behind the Creative sidebar's fill buttons). So on each kill, the loot goes into the **nearest empty stockpile tile** of the faction that made the kill:
+
+- **Iron** arrives as raw iron (`RawIron`), **brimstone** as `OrangeCrystal`.
+- Keep a few empty stockpile tiles around. With no empty tile, that loot is lost (the log says so).
+- Stockpiles farther than `MAX_DISTANCE` from the kill are ignored.
 
 ## Turn it on / off
 
@@ -20,12 +26,11 @@ The version is the `local VERSION = "..."` line at the top of `mod\corruptronloo
 
 ## Change the amounts
 
-Edit the top of `mod\corruptronloot\serverside.lua` (`IRON_MIN/MAX`, `BRIM_MIN/MAX`), then run `Enable mod.bat` again.
+Edit the top of `mod\corruptronloot\serverside.lua`, then run `Enable mod.bat` again:
+
+- `IRON_MIN/MAX`, `BRIM_MIN/MAX`: stockpile tiles filled per enemy, rolled at random in [min, max]
+- `MAX_DISTANCE`: how far from the kill a stockpile can be
 
 ## Logs
 
-The game writes Lua output to `<game>\Castle Story_Data\output_log.txt`. Mod lines start with `[corruptronloot <version>]`.
-
-## Discovery (temporary)
-
-With `PROBE = true` in `serverside.lua`, the first 2 enemy kills log `PROBE` lines describing the game's Lua API. Have a stockpile built before the first kill. The separate probe mod used earlier was removed: it crashed the game on load.
+The game writes Lua output to `<game>\Castle Story_Data\output_log.txt`. Mod lines start with `[corruptronloot <version>]`: each kill, what was added, and any problem.
