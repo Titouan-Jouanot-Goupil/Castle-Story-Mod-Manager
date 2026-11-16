@@ -1,6 +1,6 @@
 -- Corruptron Loot: every defeated enemy (Corruptron, Minitron, Biftron,
 -- Magitron...) gives a little iron and brimstone, on top of the vanilla stones.
--- Turn on/off with the .bat files in the project folder (see README.md).
+-- Turn on/off with "Mod Manager.bat" in the project folder (see README.md).
 --
 -- How the loot is delivered: Lua cannot spawn loose items or ore blocks
 -- (checked in v0.5-v0.7), but stockpiles have FillWithRessource(name), the
@@ -9,8 +9,8 @@
 local VERSION = "0.15"
 
 ------------------------------------------------------------------
--- Settings. Players edit settings.lua in the project folder, NOT this file:
--- "Enable mod.bat" pastes it into the line below. These are the defaults
+-- Settings. Players edit settings.lua next to this file, NOT this file:
+-- the Mod Manager pastes it into the line below when enabling the mod. These are the defaults
 -- used for anything missing or broken in settings.lua.
 ------------------------------------------------------------------
 local S = {

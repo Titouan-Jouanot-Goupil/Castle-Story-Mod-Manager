@@ -1,8 +1,8 @@
 -- ============================================================
 --  Corruptron Loot - player settings
 -- ============================================================
---  Edit the numbers below, save, then double-click "Enable mod.bat"
---  (with the game closed) to apply them.
+--  Edit the numbers below, save, then open "Mod Manager.bat" (game closed)
+--  and enable the mod again (or choose "update") to apply them.
 --
 --  If you make a mistake here, the game still loads: the mod writes
 --  the problem to Castle Story_Data\output_log.txt and uses its defaults.

@@ -1,46 +1,69 @@
-# Corruptron Loot (Castle Story mod)
+# Castle Story Mod Manager
 
-Every defeated enemy (Corruptron, Minitron, Biftron, Magitron...) gives a little iron and brimstone to your Bricktrons, on top of the stones they already drop in vanilla.
+Turn Castle Story Lua mods on and off with one click, keep each mod's player settings in an easy-to-edit file, and start new mods from a template that already follows the rules of the game's mod environment.
 
-## How the loot arrives
+## Use it
 
-The game's Lua can't spawn loose items or ore blocks (checked in v0.5–v0.7). It can fill a stockpile tile (`FillWithRessource`, the call behind the Creative sidebar's fill buttons). So when an enemy dies:
+Quit the game, then double-click **`Mod Manager.bat`**:
 
-1. It has a chance to give iron and a chance to give brimstone (see settings).
-2. Each one won fills the **nearest empty stockpile tile** within `MAX_DISTANCE` blocks of the kill (by default, only stockpiles of the faction that made the kill).
-3. No empty stockpile tile close enough means **no loot**.
+```
+=== Castle Story Mod Manager ===
+[1] Corruptron Loot              ON        v0.15
 
-**Iron** arrives as raw iron (`RawIron`), **brimstone** as `OrangeCrystal`. One win = one full tile.
+Type a number to turn that mod ON/OFF, U to update outdated mods, R to refresh, Q to quit.
+```
 
-## Settings (for players)
-
-Open **`settings.lua`** in this folder with any text editor (Notepad works). Change the numbers, save, then double-click `Enable mod.bat` with the game closed.
-
-| Setting | Default | Meaning |
-|---|---|---|
-| `IRON_CHANCE` | 15 | % chance per enemy to get one tile of iron |
-| `BRIMSTONE_CHANCE` | 10 | % chance per enemy to get one tile of brimstone |
-| `ENEMY_MULTIPLIER` | Minitron 50, Corruptron 100, Biftron 200, Magitron 200 | Scales both chances per enemy type (100 = normal, 0 = never) |
-| `MAX_DISTANCE` | 30 | Max blocks between the kill and the stockpile |
-| `KILLER_FACTION_ONLY` | true | Only the killer's faction's stockpiles get loot |
-| `DEBUG` | true | Log every kill and roll in `output_log.txt` |
-
-A mistake in `settings.lua` never breaks the game: the mod logs what's wrong and uses the defaults. `Mod status.bat` shows "OUTDATED" until you run `Enable mod.bat` after an edit.
-
-## Turn it on / off
-
-Quit the game first, then double-click one of these:
-
-| File | What it does |
+| State | Meaning |
 |---|---|
-| `Enable mod.bat` | Installs `mod\corruptronloot` with your `settings.lua` into `<game>\Info\Lua\Mods\` (run it again after any change) |
-| `Disable mod.bat` | Removes that folder |
-| `Mod status.bat` | Shows ON / OFF / ON but outdated, with the installed and project versions |
+| `ON` | Installed in the game, same as the project (mod and `settings.lua`) |
+| `OFF` | Not installed |
+| `OUTDATED` | Installed, but the mod or its `settings.lua` changed since: press `U` |
+| `BROKEN` | Something is wrong in the mod's folder (the reason is shown) |
+| `CONFLICT` | The game has a different folder with this name; the manager won't touch it |
 
-The script finds the game through Steam on its own. It never edits an original game file, so Steam updates and "Verify integrity of game files" can't conflict with it.
+The manager finds the game through Steam by itself. It never edits the game's own files, and it only deletes folders whose `meta.json` matches one of its mods. Folders it doesn't manage (like the built-in `halloween2016`) are listed but never touched.
 
-The version is the `local VERSION = "..."` line at the top of `mod\corruptronloot\serverside.lua`.
+From a terminal:
 
-## Logs
+```bash
+powershell -ExecutionPolicy Bypass -File ModManager.ps1 -Action List
+```
+```bash
+powershell -ExecutionPolicy Bypass -File ModManager.ps1 -Action Enable -Name corruptronloot
+```
+```bash
+powershell -ExecutionPolicy Bypass -File ModManager.ps1 -Action Disable -Name corruptronloot
+```
+```bash
+powershell -ExecutionPolicy Bypass -File ModManager.ps1 -Action Update
+```
 
-The game writes Lua output to `<game>\Castle Story_Data\output_log.txt`. Mod lines start with `[corruptronloot <version>]`: each kill, what was added, and any problem.
+## Mods included
+
+| Mod | What it does |
+|---|---|
+| [Corruptron Loot](mods/corruptronloot/README.md) | Defeated enemies can fill a nearby empty stockpile tile with iron or brimstone |
+
+## Change a mod's settings
+
+Each mod with options has a **`settings.lua`** in its folder (e.g. `mods\corruptronloot\settings.lua`). Edit it in any text editor, save, then press `U` in the Mod Manager. A typo never breaks the game: the mod logs the problem and uses its defaults.
+
+## Make a new mod
+
+1. Copy `mods\_template` to `mods\<yourmod>` (lowercase, no spaces).
+2. In `meta.json`, set `"__CODENAME"` to exactly `<yourmod>`, and pick a `"__DISPLAYNAME"`.
+3. Write your code in `serverside.lua`, keeping the rules at the top of the template, and put player options in `settings.lua`.
+4. Bump `local VERSION = "..."` whenever you change the mod; the manager and the log show it.
+5. Open the Mod Manager and turn it on. Your `print` lines go to `<game>\Castle Story_Data\output_log.txt`.
+
+Before writing code, read **[docs/modding-castle-story.md](docs/modding-castle-story.md)**: what works and what doesn't in Castle Story modding (load-time rules, hooks, stockpile and resource API, dead ends), all learned by testing.
+
+## Layout
+
+```
+Mod Manager.bat          the menu
+ModManager.ps1           the script behind it
+mods\<name>\             one folder per mod: meta.json, serverside.lua, [clientside.lua], [settings.lua], [README.md]
+mods\_template\          starter mod (ignored by the manager: names starting with _ are skipped)
+docs\                    modding notes
+```
