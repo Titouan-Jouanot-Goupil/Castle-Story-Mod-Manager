@@ -11,10 +11,10 @@
 return {
 
   -- Chance (in %) that a defeated enemy gives one stockpile tile of iron.
-  IRON_CHANCE = 15,
+  IRON_CHANCE = 10,
 
   -- Chance (in %) that a defeated enemy gives one stockpile tile of brimstone.
-  BRIMSTONE_CHANCE = 10,
+  BRIMSTONE_CHANCE = 15,
 
   -- Multiplier (in %) applied to both chances above, per enemy type.
   -- 100 = normal, 50 = half as likely, 200 = twice as likely, 0 = never.
