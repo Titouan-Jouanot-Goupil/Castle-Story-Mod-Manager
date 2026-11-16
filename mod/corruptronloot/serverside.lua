@@ -6,7 +6,7 @@
 -- (checked in v0.5-v0.7), but stockpiles have FillWithRessource(name), the
 -- call the game's Creative sidebar uses. So the loot goes into the nearest
 -- EMPTY stockpile tile near the kill. One tile = one "fill".
-local VERSION = "0.10"
+local VERSION = "0.11"
 
 ------------------------------------------------------------------
 -- Settings. Players edit settings.lua in the project folder, NOT this file:
@@ -174,100 +174,6 @@ local function enemyKind(ld)
   return tostring(occ)
 end
 
-------------------------------------------------------------------
--- EXPERIMENTS (v0.10, temporary) for the "show loot range while placing a
--- stockpile" feature. Lines start with "EXP".
---  A. circle test: first kill spawns a fy_CircleZone of radius MAX_DISTANCE
---     at the kill spot; the next kill removes it.
---  B. placement watch: on hk_SlowUpdate, log stockpile blueprints / "being
---     placed" state / Picking modes whenever they change.
-------------------------------------------------------------------
-local EXPERIMENTS = true
-local testCircle = nil
-local circleTests = 0
-
-local function circleTest(pos, attacker)
-  circleTests = circleTests + 1
-  if circleTests == 1 then
-    local fyZ = G("fy_CircleZone")
-    if isnil(fyZ) then warn("EXP circle: fy_CircleZone missing") return end
-    local faction = nil
-    if not isnil(attacker) then pcall(function() faction = attacker.faction end) end
-    local ok, z = pcall(function() return fyZ:New(faction, pos) end)
-    warn("EXP circle: New ok=" .. tostring(ok) .. " -> " .. tostring(z))
-    if not ok or isnil(z) then return end
-    testCircle = z
-    local okR, eR = pcall(function() z:SetRadius(S.MAX_DISTANCE) end)
-    local okA, eA = pcall(function() z:Appear() end)
-    warn("EXP circle: SetRadius(" .. tostring(S.MAX_DISTANCE) .. ") ok=" .. tostring(okR) .. " " .. tostring(eR or "")
-      .. " | Appear ok=" .. tostring(okA) .. " " .. tostring(eA or "") .. " | at " .. tostring(pos))
-  elseif circleTests == 2 and not isnil(testCircle) then
-    local ok, e = pcall(function() testCircle:Destroy() end)
-    warn("EXP circle: Destroy ok=" .. tostring(ok) .. " " .. tostring(e or ""))
-    testCircle = nil
-  end
-end
-
-local PICKING_FUNCS = { "IsCommandMode", "IsBuildMode", "IsBuildingMode", "IsConstructionMode",
-  "IsPlacingMode", "IsPlacementMode", "IsPlacing", "IsBlueprintMode", "IsStockpileMode",
-  "IsSelectionMode", "GetMode", "GetCurrentMode", "GetTool", "GetCurrentTool" }
-
-local lastSig, watchLogs, pickingDumped = nil, 0, false
-local function countPlacing(fyName)
-  local fy = G(fyName)
-  if isnil(fy) then return "n/a" end
-  local ok, list = pcall(function() return fy:GetAll() end)
-  if not ok or isnil(list) then return "err" end
-  local P = G("Project")
-  local total, placing, firstPos = 0, 0, nil
-  for _, item in ipairs(list) do
-    total = total + 1
-    local okB, b = pcall(function() return P.IsBeingPlaced(item) end)
-    if okB and b then
-      placing = placing + 1
-      if isnil(firstPos) then pcall(function() firstPos = item.position end) end
-    end
-  end
-  return total .. " (placing " .. placing .. ")", firstPos
-end
-
-local function placementWatch()
-  if watchLogs >= 300 then return end
-  local Pk = G("Picking")
-  if not pickingDumped then
-    pickingDumped = true
-    warn("EXP Picking type = " .. type(Pk))
-    if type(Pk) == "table" then
-      local keys = {}
-      pcall(function() for k in pairs(Pk) do keys[#keys + 1] = tostring(k) end end)
-      table.sort(keys)
-      warn("EXP Picking keys: " .. table.concat(keys, ", "))
-    end
-  end
-  local parts = {}
-  local bp, bpPos = countPlacing("fy_StockpileBlueprint")
-  local sp, spPos = countPlacing("fy_Stockpile")
-  parts[#parts + 1] = "StockpileBlueprint=" .. bp
-  parts[#parts + 1] = "Stockpile=" .. sp
-  if not isnil(Pk) then
-    for _, f in ipairs(PICKING_FUNCS) do
-      local okF, fn = pcall(function() return Pk[f] end)
-      if okF and type(fn) == "function" then
-        local okC, r = pcall(fn)
-        parts[#parts + 1] = f .. "=" .. (okC and tostring(r) or "err")
-      end
-    end
-  end
-  local sig = table.concat(parts, " | ")
-  if sig ~= lastSig then
-    lastSig = sig
-    watchLogs = watchLogs + 1
-    warn("EXP watch: " .. sig .. (isnil(bpPos) and "" or (" | placing blueprint at " .. tostring(bpPos)))
-      .. (isnil(spPos) and "" or (" | placing stockpile at " .. tostring(spPos))))
-  end
-end
-------------------------------------------------------------------
-
 -- fy_Corruptron.hk_OnKilled fires once for every corrupted unit type.
 local function onEnemyKilled(ld, attacker)
   local okPos, pos = pcall(function() return ld.position end)
@@ -279,10 +185,6 @@ local function onEnemyKilled(ld, attacker)
   local kind = enemyKind(ld)
   log("enemy killed: " .. kind .. " at " .. tostring(pos))
   giveLoot(kind, pos, faction)
-  if EXPERIMENTS then
-    local ok, err = pcall(circleTest, pos, attacker)
-    if not ok then warn("EXP circle error: " .. tostring(err)) end
-  end
 end
 
 -- Hook enemy deaths only once the level is loaded (the type does not exist
@@ -306,22 +208,6 @@ local function connectKillHook(when)
   end)
   connected = true
   log(when .. ": kill hook connected")
-  if EXPERIMENTS then
-    local slow = G("hk_SlowUpdate")
-    if isnil(slow) then
-      warn("EXP hk_SlowUpdate missing: no placement watch")
-    else
-      local watchErrors = 0
-      G("Hooks").Connect(slow, function()
-        local ok, err = pcall(placementWatch)
-        if not ok and watchErrors < 3 then
-          watchErrors = watchErrors + 1
-          warn("EXP watch error: " .. tostring(err))
-        end
-      end)
-      warn("EXP placement watch on")
-    end
-  end
 end
 
 local Hooks = G("Hooks")
