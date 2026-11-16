@@ -1,5 +1,5 @@
 -- Corruptron Loot - client side (visuals only).
--- v0.13: EXPERIMENTS to find a way to draw the loot range circle.
+-- v0.14: EXPERIMENTS to find a way to draw the loot range circle.
 --
 -- What we know (v0.10-v0.12):
 --  * creating a circle on the SERVER throws in the engine (networking)
@@ -11,7 +11,7 @@
 --
 -- Load time stays minimal; one risky engine call per step, with a log line
 -- before it (an engine error is not caught by pcall).
-local VERSION = "0.13"
+local VERSION = "0.14"
 local TAG = "[corruptronloot " .. VERSION .. " client] "
 local RADIUS = 30 -- experiment only; the real feature will use MAX_DISTANCE
 
@@ -29,7 +29,12 @@ local function ringPos(i)
   return G("Vector3").New(center.x + RADIUS * math.cos(a), center.y, center.z + RADIUS * math.sin(a))
 end
 
--- One step per kill. `kill` receives (ld, attacker) of the current kill.
+-- Several concentric test circles: the radius unit is unknown (RTTT uses
+-- SetRadius(1.0)), so one of these sizes should be visible.
+local SIZES = { 0.5, 1, 3, 10, 30 }
+local circles = {}
+
+-- One step per kill. Each step receives (ld, attacker) of the current kill.
 local STEPS = {
   function(ld, attacker)
     pcall(function() center = ld.position end)
@@ -38,29 +43,36 @@ local STEPS = {
       pcall(function() faction = G("fy_Stockpile"):GetAll()[1].faction end)
     end
     warn("EXP center = " .. tostring(center) .. ", faction = " .. tostring(faction))
-    warn("EXP trying fy_CircleZone:New(faction, center)")
-    circle = G("fy_CircleZone"):New(faction, center)
-    warn("EXP circle created: " .. tostring(circle) .. " -> maybe visible already?")
+    for i, r in ipairs(SIZES) do
+      warn("EXP trying fy_CircleZone:New(faction, center) for size " .. r)
+      circles[i] = G("fy_CircleZone"):New(faction, center)
+      warn("EXP circle " .. i .. " created: " .. tostring(circles[i]))
+    end
+    warn("EXP all circles created -> maybe visible already?")
   end,
   function()
-    warn("EXP trying circle:SetRadius(" .. RADIUS .. ")")
-    circle:SetRadius(RADIUS)
-    warn("EXP SetRadius ok")
+    for i, r in ipairs(SIZES) do
+      warn("EXP trying circle " .. i .. ":SetRadius(" .. r .. ")")
+      circles[i]:SetRadius(r)
+    end
+    warn("EXP SetRadius ok for all sizes " .. table.concat(SIZES, ", "))
   end,
   function()
-    warn("EXP trying circle:Appear() -> LOOK for a circle around the first kill spot")
-    circle:Appear()
-    warn("EXP Appear ok")
+    for i, r in ipairs(SIZES) do
+      warn("EXP trying circle " .. i .. " (size " .. r .. "):Appear()")
+      circles[i]:Appear()
+    end
+    warn("EXP Appear ok -> LOOK for circles (sizes " .. table.concat(SIZES, ", ") .. ") around the first kill spot")
   end,
-  function() warn("EXP circle should still be visible (kill 4)") end,
-  function() warn("EXP circle should still be visible (kill 5)") end,
-  function() warn("EXP circle should still be visible (kill 6)") end,
-  function() warn("EXP circle should still be visible (kill 7)") end,
+  function() warn("EXP circles should still be visible (kill 4)") end,
+  function() warn("EXP circles should still be visible (kill 5)") end,
+  function() warn("EXP circles should still be visible (kill 6)") end,
+  function() warn("EXP circles should still be visible (kill 7)") end,
   function()
-    warn("EXP trying circle:Destroy()")
-    if not isnil(circle) then circle:Destroy() end
-    circle = nil
-    warn("EXP circle destroyed; next kills place a beacon ring around THIS kill spot")
+    warn("EXP removing circles")
+    for _, c in ipairs(circles) do pcall(function() c:Destroy() end) end
+    circles = {}
+    warn("EXP circles destroyed; next kills place a beacon ring around THIS kill spot")
   end,
 }
 for i = 1, 8 do

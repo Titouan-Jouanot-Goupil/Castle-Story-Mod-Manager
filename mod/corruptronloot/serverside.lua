@@ -6,7 +6,7 @@
 -- (checked in v0.5-v0.7), but stockpiles have FillWithRessource(name), the
 -- call the game's Creative sidebar uses. So the loot goes into the nearest
 -- EMPTY stockpile tile near the kill. One tile = one "fill".
-local VERSION = "0.13"
+local VERSION = "0.14"
 
 ------------------------------------------------------------------
 -- Settings. Players edit settings.lua in the project folder, NOT this file:
